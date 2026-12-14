@@ -138,8 +138,8 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message, source, amount }),
-        // The server gives up on the AI after 8 seconds; this is a backstop.
-        signal: AbortSignal.timeout(15000),
+        // The server tries the AI twice for up to 8 seconds each; this is a backstop.
+        signal: AbortSignal.timeout(25000),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'We could not check this message right now. Please call your branch.')
@@ -354,8 +354,16 @@ export default function App() {
         )}
       </main>
 
-      <footer className="mx-auto max-w-3xl px-5 pb-10 pt-4 text-lg text-slate-700">
-        HangUpHero gives guidance only. When in doubt, hang up and call your branch at the number on the back of your card.
+      <footer className="mx-auto max-w-3xl space-y-4 px-5 pb-10 pt-4 text-lg text-slate-700">
+        <p>
+          HangUpHero gives guidance only. When in doubt, hang up and call your branch at the number on the back of
+          your card.
+        </p>
+        <p>
+          <a href="/staff" className="font-semibold text-blue-900 underline underline-offset-4 hover:text-blue-700">
+            Staff login
+          </a>
+        </p>
       </footer>
     </div>
   )

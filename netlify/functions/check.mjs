@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { scrubMessage } from '../lib/scrub.mjs'
+import { saveCheck } from '../lib/save-check.mjs'
 
 // Flash-Lite with thinking at its lowest level ("minimal"; Gemini 3 models have no full
 // "off" switch) answers in a second or two. Models whose docs say they reject "minimal"
@@ -75,7 +77,7 @@ const json = (body, status = 200) =>
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   })
 
-export default async (req) => {
+export default async (req, context) => {
   const t0 = performance.now()
   const timings = {}
   let last = t0
@@ -156,47 +158,82 @@ export default async (req) => {
   }
   mark('load_prompt')
 
-  // 3. Ask Gemini. The abort signal covers both the response headers and the body download.
+  // 3. Ask Gemini, retrying once if the first attempt fails for any reason other than a
+  // bad request. Each attempt has its own 8-second limit.
+  const aiBody = JSON.stringify({
+    systemInstruction: { parts: [{ text: systemPrompt }] },
+    contents: [{ role: 'user', parts: [{ text: userText }] }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseSchema: RESPONSE_SCHEMA,
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      temperature: 0.2,
+      thinkingConfig: { thinkingLevel: 'minimal' },
+    },
+  })
+
+  let outcome
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    outcome = await askGemini(apiKey, aiBody)
+    mark(`gemini_${attempt}`)
+    if (outcome.ok) break
+    log(`gemini_attempt_${attempt}_failed`, outcome.info)
+    if (!outcome.retryable) break
+  }
+
+  if (!outcome.ok) {
+    log(outcome.timedOut ? 'gemini_timeout' : 'gemini_failed', outcome.info)
+    return json({ error: outcome.timedOut ? ERR_BUSY : ERR_FAILED }, outcome.timedOut ? 504 : 502)
+  }
+  const result = outcome.result
+
+  // 4. Save a scrubbed record in the background. The original message is never stored, and the
+  // member's response does not wait for the save: waitUntil keeps the function alive after
+  // responding. Without waitUntil the save runs unawaited, so it can never delay the member.
+  const save = saveCheck({
+    channel: source,
+    risk_level: result.risk_level,
+    scam_type: result.scam_type,
+    headline: result.headline,
+    red_flags: result.red_flags,
+    amount_requested: amount,
+    cleaned_text: scrubMessage(message),
+  })
+  if (typeof context?.waitUntil === 'function') context.waitUntil(save)
+
+  log('ok', { ...outcome.info, risk: result.risk_level })
+  return json(result)
+}
+
+// One Gemini attempt. Never throws; returns { ok, result } or { ok: false, retryable, timedOut }.
+async function askGemini(apiKey, body) {
   let data
   try {
+    // The abort signal covers both the response headers and the body download.
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`,
       {
         method: 'POST',
         signal: AbortSignal.timeout(AI_TIMEOUT_MS),
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userText }] }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            responseSchema: RESPONSE_SCHEMA,
-            maxOutputTokens: MAX_OUTPUT_TOKENS,
-            temperature: 0.2,
-            thinkingConfig: { thinkingLevel: 'minimal' },
-          },
-        }),
+        body,
       },
     )
     if (!res.ok) {
       const detail = await withTimeout(res.text(), STEP_TIMEOUT_MS, 'read_error').catch(() => '')
-      mark('gemini')
-      log('gemini_http_error', { status: res.status, detail: detail.slice(0, 500) })
-      return json({ error: ERR_FAILED }, 502)
+      // 4xx other than 429 means our request is wrong; retrying will not help.
+      const retryable = res.status === 429 || res.status >= 500
+      return { ok: false, retryable, info: { status: res.status, detail: detail.slice(0, 500) } }
     }
     data = await res.json()
-    mark('gemini')
   } catch (err) {
-    mark('gemini')
     const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError'
-    log(timedOut ? 'gemini_timeout' : 'gemini_network_error', { error: String(err?.message || err) })
-    return json({ error: timedOut ? ERR_BUSY : ERR_FAILED }, timedOut ? 504 : 502)
+    return { ok: false, retryable: true, timedOut, info: { error: String(err?.message || err) } }
   }
 
-  // 4. Parse and clean up the JSON answer.
   const candidate = data?.candidates?.[0]
   const usage = data?.usageMetadata || {}
-  const aiInfo = {
+  const info = {
     finishReason: candidate?.finishReason,
     tokens: {
       prompt: usage.promptTokenCount,
@@ -209,22 +246,21 @@ export default async (req) => {
     const parsed = JSON.parse(text)
     const toList = (v, max) =>
       Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()).slice(0, max) : []
-    const result = {
-      risk_level: ['red', 'yellow', 'green'].includes(parsed.risk_level) ? parsed.risk_level : 'yellow',
-      scam_type: String(parsed.scam_type || 'Unknown'),
-      headline: String(parsed.headline || ''),
-      red_flags: toList(parsed.red_flags, 5),
-      what_to_do: toList(parsed.what_to_do, 4),
-      // Not shown on the page yet; returned for later use.
-      family_summary: typeof parsed.family_summary === 'string' ? parsed.family_summary.trim() : '',
+    return {
+      ok: true,
+      info,
+      result: {
+        risk_level: ['red', 'yellow', 'green'].includes(parsed.risk_level) ? parsed.risk_level : 'yellow',
+        scam_type: String(parsed.scam_type || 'Unknown'),
+        headline: String(parsed.headline || ''),
+        red_flags: toList(parsed.red_flags, 5),
+        what_to_do: toList(parsed.what_to_do, 4),
+        // Not shown on the page yet; returned for later use.
+        family_summary: typeof parsed.family_summary === 'string' ? parsed.family_summary.trim() : '',
+      },
     }
-    mark('parse')
-    log('ok', { ...aiInfo, risk: result.risk_level })
-    return json(result)
   } catch (err) {
-    mark('parse')
-    log('bad_ai_json', { ...aiInfo, error: String(err?.message || err) })
-    return json({ error: ERR_FAILED }, 502)
+    return { ok: false, retryable: true, info: { ...info, error: `bad JSON: ${String(err?.message || err)}` } }
   }
 }
 

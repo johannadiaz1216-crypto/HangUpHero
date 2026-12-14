@@ -6,3 +6,14 @@
 [functions]
   # Ship the system prompt alongside the function so it can be read at runtime.
   included_files = ["prompts/**"]
+
+# The staff dashboard is part of the single-page app; serve index.html for it.
+[[redirects]]
+  from = "/staff"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/staff/*"
+  to = "/index.html"
+  status = 200
