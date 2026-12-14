@@ -2,22 +2,49 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash'
+// Flash-Lite with thinking at its lowest level ("minimal"; Gemini 3 models have no full
+// "off" switch) answers in a second or two. Models whose docs say they reject "minimal"
+// (such as gemini-3.8-flash) will fail here, so only override with a model that accepts it.
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
+const AI_TIMEOUT_MS = 8000
+const STEP_TIMEOUT_MS = 2000 // for the small local steps (request body, prompt file)
+const MAX_OUTPUT_TOKENS = 800
 const SOURCES = ['text', 'email', 'phone call', 'social media']
 const MAX_MESSAGE_CHARS = 10000
 
-// Structured output: Gemini must return JSON in exactly this shape.
+const ERR_BUSY = 'Our scam checker is taking too long right now. Please try again in a minute, or call your branch.'
+const ERR_FAILED = 'We could not check this message right now. Please call your branch.'
+const ERR_SETUP = 'The checker is not set up yet. Please call your branch.'
+
+// Structured output: Gemini must return short JSON in exactly this shape.
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
   properties: {
     risk_level: { type: 'STRING', enum: ['red', 'yellow', 'green'] },
     scam_type: { type: 'STRING' },
     headline: { type: 'STRING' },
-    red_flags: { type: 'ARRAY', items: { type: 'STRING' } },
-    what_to_do: { type: 'ARRAY', items: { type: 'STRING' } },
+    red_flags: { type: 'ARRAY', items: { type: 'STRING' }, maxItems: 4 },
+    what_to_do: { type: 'ARRAY', items: { type: 'STRING' }, maxItems: 4 },
   },
   required: ['risk_level', 'scam_type', 'headline', 'red_flags', 'what_to_do'],
   propertyOrdering: ['risk_level', 'scam_type', 'headline', 'red_flags', 'what_to_do'],
+}
+
+const LENGTH_RULES =
+  'Reply with the JSON only. Keep it short: headline under 15 words, scam_type under 5 words, ' +
+  'at most 4 red_flags and 4 what_to_do items, each under 20 words.'
+
+class StepTimeoutError extends Error {}
+
+// Rejects if `promise` does not settle within `ms`, so no single step can hang the function.
+function withTimeout(promise, ms, step) {
+  let timer
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new StepTimeoutError(`${step} timed out after ${ms}ms`)), ms)
+    }),
+  ]).finally(() => clearTimeout(timer))
 }
 
 let cachedPrompt
@@ -49,35 +76,62 @@ const json = (body, status = 200) =>
   })
 
 export default async (req) => {
+  const t0 = performance.now()
+  const timings = {}
+  let last = t0
+  const mark = (step) => {
+    const now = performance.now()
+    timings[step] = Math.round(now - last)
+    last = now
+  }
+  const log = (outcome, extra = {}) =>
+    console.log(
+      JSON.stringify({
+        fn: 'check',
+        outcome,
+        model: MODEL,
+        ms: { ...timings, total: Math.round(performance.now() - t0) },
+        ...extra,
+      }),
+    )
+
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
 
   const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey) {
-    console.error('GEMINI_API_KEY is not set')
-    return json({ error: 'The checker is not set up yet. Please call your branch.' }, 500)
+    log('no_api_key')
+    return json({ error: ERR_SETUP }, 500)
   }
 
+  // 1. Read and validate the request.
   let body
   try {
-    body = await req.json()
-  } catch {
+    body = await withTimeout(req.json(), STEP_TIMEOUT_MS, 'read_body')
+  } catch (err) {
+    mark('read_body')
+    log('bad_request', { error: String(err.message || err) })
     return json({ error: 'Invalid request.' }, 400)
   }
+  mark('read_body')
 
-  const message = typeof body.message === 'string' ? body.message.trim() : ''
-  const source = SOURCES.includes(body.source) ? body.source : null
-  const amountRaw = body.amount
+  const message = typeof body?.message === 'string' ? body.message.trim() : ''
+  const source = SOURCES.includes(body?.source) ? body.source : null
+  const amountRaw = body?.amount
   const amount =
     amountRaw === undefined || amountRaw === null || amountRaw === ''
       ? null
       : Number(String(amountRaw).replace(/[$,\s]/g, ''))
 
-  if (!message) return json({ error: 'Please paste the message you received.' }, 400)
-  if (message.length > MAX_MESSAGE_CHARS)
-    return json({ error: 'That message is too long. Please paste just the important part.' }, 400)
-  if (!source) return json({ error: 'Please choose where the message came from.' }, 400)
-  if (amount !== null && (!Number.isFinite(amount) || amount < 0))
-    return json({ error: 'Please enter the dollar amount as a number, like 500.' }, 400)
+  let invalid
+  if (!message) invalid = 'Please paste the message you received.'
+  else if (message.length > MAX_MESSAGE_CHARS) invalid = 'That message is too long. Please paste just the important part.'
+  else if (!source) invalid = 'Please choose where the message came from.'
+  else if (amount !== null && (!Number.isFinite(amount) || amount < 0))
+    invalid = 'Please enter the dollar amount as a number, like 500.'
+  if (invalid) {
+    log('invalid_input')
+    return json({ error: invalid }, 400)
+  }
 
   const userText = [
     `Where it came from: ${source}`,
@@ -87,21 +141,29 @@ export default async (req) => {
     '<<<MESSAGE',
     message,
     'MESSAGE>>>',
+    '',
+    LENGTH_RULES,
   ].join('\n')
 
+  // 2. Load the system prompt (cached after the first call on a warm instance).
   let systemPrompt
   try {
-    systemPrompt = await loadSystemPrompt()
+    systemPrompt = await withTimeout(loadSystemPrompt(), STEP_TIMEOUT_MS, 'load_prompt')
   } catch (err) {
-    console.error(err)
-    return json({ error: 'The checker is not set up yet. Please call your branch.' }, 500)
+    mark('load_prompt')
+    log('prompt_missing', { error: String(err.message || err) })
+    return json({ error: ERR_SETUP }, 500)
   }
+  mark('load_prompt')
 
+  // 3. Ask Gemini. The abort signal covers both the response headers and the body download.
+  let data
   try {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`,
       {
         method: 'POST',
+        signal: AbortSignal.timeout(AI_TIMEOUT_MS),
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
@@ -109,33 +171,57 @@ export default async (req) => {
           generationConfig: {
             responseMimeType: 'application/json',
             responseSchema: RESPONSE_SCHEMA,
+            maxOutputTokens: MAX_OUTPUT_TOKENS,
+            temperature: 0.2,
+            thinkingConfig: { thinkingLevel: 'minimal' },
           },
         }),
       },
     )
-
     if (!res.ok) {
-      console.error('Gemini error', res.status, await res.text())
-      return json({ error: 'We could not check this message right now. Please call your branch.' }, 502)
+      const detail = await withTimeout(res.text(), STEP_TIMEOUT_MS, 'read_error').catch(() => '')
+      mark('gemini')
+      log('gemini_http_error', { status: res.status, detail: detail.slice(0, 500) })
+      return json({ error: ERR_FAILED }, 502)
     }
+    data = await res.json()
+    mark('gemini')
+  } catch (err) {
+    mark('gemini')
+    const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError'
+    log(timedOut ? 'gemini_timeout' : 'gemini_network_error', { error: String(err?.message || err) })
+    return json({ error: timedOut ? ERR_BUSY : ERR_FAILED }, timedOut ? 504 : 502)
+  }
 
-    const data = await res.json()
-    const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') ?? ''
+  // 4. Parse and clean up the JSON answer.
+  const candidate = data?.candidates?.[0]
+  const usage = data?.usageMetadata || {}
+  const aiInfo = {
+    finishReason: candidate?.finishReason,
+    tokens: {
+      prompt: usage.promptTokenCount,
+      thinking: usage.thoughtsTokenCount ?? 0,
+      output: usage.candidatesTokenCount,
+    },
+  }
+  try {
+    const text = candidate?.content?.parts?.map((p) => p.text || '').join('') ?? ''
     const parsed = JSON.parse(text)
-
-    const toList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : [])
-    const risk = ['red', 'yellow', 'green'].includes(parsed.risk_level) ? parsed.risk_level : 'yellow'
-
-    return json({
-      risk_level: risk,
+    const toList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()).slice(0, 4) : [])
+    const result = {
+      risk_level: ['red', 'yellow', 'green'].includes(parsed.risk_level) ? parsed.risk_level : 'yellow',
       scam_type: String(parsed.scam_type || 'Unknown'),
       headline: String(parsed.headline || ''),
       red_flags: toList(parsed.red_flags),
       what_to_do: toList(parsed.what_to_do),
-    })
+    }
+    mark('parse')
+    log('ok', { ...aiInfo, risk: result.risk_level })
+    return json(result)
   } catch (err) {
-    console.error('Check failed', err)
-    return json({ error: 'We could not check this message right now. Please call your branch.' }, 502)
+    mark('parse')
+    log('bad_ai_json', { ...aiInfo, error: String(err?.message || err) })
+    return json({ error: ERR_FAILED }, 502)
   }
 }
 

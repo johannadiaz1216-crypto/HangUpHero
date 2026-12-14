@@ -132,12 +132,18 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message, source, amount }),
+        // The server gives up on the AI after 8 seconds; this is a backstop.
+        signal: AbortSignal.timeout(15000),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || 'Something went wrong.')
+      if (!res.ok) throw new Error(data.error || 'We could not check this message right now. Please call your branch.')
       setResult(data)
     } catch (err) {
-      setError(err.message || 'We could not check this message right now. Please call your branch.')
+      setError(
+        err.name === 'TimeoutError'
+          ? 'This is taking too long. Please try again in a minute, or call your branch.'
+          : err.message || 'We could not check this message right now. Please call your branch.',
+      )
     } finally {
       setLoading(false)
     }
