@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
+import { getMyInstitutionId } from './myInstitution.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const NOT_A_SCAM = 'Probably not a scam'
@@ -22,14 +23,8 @@ async function fetchAll(build) {
 }
 
 async function loadDashboard(userId) {
-  const { data: staff, error: staffError } = await supabase
-    .from('staff')
-    .select('institution_id')
-    .eq('user_id', userId)
-    .maybeSingle()
-  if (staffError) throw staffError
-  if (!staff?.institution_id) return { notStaff: true }
-  const inst = staff.institution_id
+  const inst = await getMyInstitutionId(userId)
+  if (!inst) return { notStaff: true }
 
   const now = Date.now()
   const since7 = new Date(now - 7 * DAY_MS).toISOString()

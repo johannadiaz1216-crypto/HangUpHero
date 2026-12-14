@@ -17,3 +17,9 @@
   from = "/staff/*"
   to = "/index.html"
   status = 200
+
+# Sales page for credit unions (also part of the single-page app).
+[[redirects]]
+  from = "/for-credit-unions"
+  to = "/index.html"
+  status = 200

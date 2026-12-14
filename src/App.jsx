@@ -1,8 +1,11 @@
 import { useState } from 'react'
+import { telHref, useFraudPhone } from './lib/institution.js'
 
-const FRAUD_LINE = import.meta.env.VITE_FRAUD_LINE_NUMBER || '1-800-555-0100'
-const CREDIT_UNION = import.meta.env.VITE_CREDIT_UNION_NAME || "your credit union"
-const telHref = `tel:${FRAUD_LINE.replace(/[^\d+]/g, '')}`
+const CREDIT_UNION = import.meta.env.VITE_CREDIT_UNION_NAME || 'your credit union'
+
+// Opens the phone's texting app with the message filled in; the member picks who to send it to.
+// "sms:?&body=" works on both iPhone and Android.
+const smsHref = (text) => `sms:?&body=${encodeURIComponent(text)}`
 
 const SOURCES = [
   { value: 'text', label: 'Text message' },
@@ -35,22 +38,22 @@ const RISK = {
   },
 }
 
-function FraudLineButton() {
+function FraudLineButton({ phone }) {
   return (
     <a
-      href={telHref}
+      href={telHref(phone)}
       className="flex w-full items-center justify-center gap-3 rounded-2xl bg-blue-800 px-6 py-6 text-center text-2xl font-bold text-white shadow-lg hover:bg-blue-900 active:bg-blue-950 sm:text-3xl"
     >
       <span aria-hidden="true">📞</span>
       <span>
         Call your branch
-        <span className="block whitespace-nowrap text-xl font-semibold sm:text-2xl">{FRAUD_LINE}</span>
+        <span className="block whitespace-nowrap text-xl font-semibold sm:text-2xl">{phone}</span>
       </span>
     </a>
   )
 }
 
-function ResultCard({ result }) {
+function ResultCard({ result, phone }) {
   const risk = RISK[result.risk_level] || RISK.yellow
   return (
     <section
@@ -110,14 +113,24 @@ function ResultCard({ result }) {
         </div>
       )}
 
-      <div className="mt-10">
-        <FraudLineButton />
+      <div className="mt-10 space-y-4">
+        <FraudLineButton phone={phone} />
+        {result.family_summary && (
+          <a
+            href={smsHref(result.family_summary)}
+            className="flex w-full items-center justify-center gap-3 rounded-2xl border-2 border-slate-900 bg-white px-6 py-5 text-center text-2xl font-bold text-slate-950 hover:bg-slate-50"
+          >
+            <span aria-hidden="true">💬</span>
+            Send to a family member
+          </a>
+        )}
       </div>
     </section>
   )
 }
 
 export default function App() {
+  const phone = useFraudPhone()
   const [message, setMessage] = useState('')
   const [source, setSource] = useState('')
   const [amount, setAmount] = useState('')
@@ -167,15 +180,20 @@ export default function App() {
     <div className="min-h-screen bg-slate-100">
       <header className="bg-blue-900 text-white">
         <nav className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-5">
-          <span className="text-3xl font-extrabold">
+          <a href="/" className="text-3xl font-extrabold">
             <span aria-hidden="true">🛡️ </span>HangUpHero
-          </span>
-          <a
-            href={telHref}
-            className="hidden rounded-xl border-2 border-white px-5 py-3 text-xl font-bold hover:bg-white hover:text-blue-900 sm:inline-block"
-          >
-            📞 Call your branch
           </a>
+          <div className="flex items-center gap-5">
+            <a href="/for-credit-unions" className="text-xl font-semibold underline-offset-4 hover:underline">
+              For credit unions
+            </a>
+            <a
+              href={telHref(phone)}
+              className="hidden rounded-xl border-2 border-white px-5 py-3 text-xl font-bold hover:bg-white hover:text-blue-900 sm:inline-block"
+            >
+              📞 Call your branch
+            </a>
+          </div>
         </nav>
 
         <div className="mx-auto max-w-5xl px-5 pb-16 pt-8 sm:pt-12">
@@ -194,7 +212,7 @@ export default function App() {
               Check a message now
             </a>
             <a
-              href={telHref}
+              href={telHref(phone)}
               className="rounded-2xl border-2 border-white px-8 py-5 text-center text-2xl font-bold hover:bg-white hover:text-blue-900"
             >
               📞 Call your branch
@@ -335,7 +353,7 @@ export default function App() {
 
         {result && (
           <>
-            <ResultCard result={result} />
+            <ResultCard result={result} phone={phone} />
             <button
               type="button"
               onClick={reset}
@@ -349,7 +367,7 @@ export default function App() {
         {!result && (
           <div className="space-y-3">
             <p className="text-xl font-semibold">Worried right now? Talk to a real person at your branch:</p>
-            <FraudLineButton />
+            <FraudLineButton phone={phone} />
           </div>
         )}
       </main>
@@ -359,7 +377,13 @@ export default function App() {
           HangUpHero gives guidance only. When in doubt, hang up and call your branch at the number on the back of
           your card.
         </p>
-        <p>
+        <p className="flex flex-wrap gap-x-6 gap-y-2">
+          <a
+            href="/for-credit-unions"
+            className="font-semibold text-blue-900 underline underline-offset-4 hover:text-blue-700"
+          >
+            For credit unions
+          </a>
           <a href="/staff" className="font-semibold text-blue-900 underline underline-offset-4 hover:text-blue-700">
             Staff login
           </a>

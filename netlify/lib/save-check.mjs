@@ -1,28 +1,11 @@
 // Saves a scrubbed record of a check to Supabase through its REST API (service role, server only).
 // Never throws: a failed save is logged and the member's result is unaffected.
 
+import { supabaseFetch } from './supabase-rest.mjs'
+
 const INSTITUTION_SLUG = 'sunshine'
-const SAVE_TIMEOUT_MS = 3000
 
 let cachedInstitutionId
-
-async function supabaseFetch(pathAndQuery, init = {}) {
-  const base = process.env.SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!base || !key) throw new Error('SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is not set')
-  const res = await fetch(`${base.replace(/\/$/, '')}/rest/v1/${pathAndQuery}`, {
-    ...init,
-    signal: AbortSignal.timeout(SAVE_TIMEOUT_MS),
-    headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json',
-      ...init.headers,
-    },
-  })
-  if (!res.ok) throw new Error(`Supabase ${res.status}: ${(await res.text()).slice(0, 300)}`)
-  return res
-}
 
 async function getInstitutionId() {
   if (cachedInstitutionId) return cachedInstitutionId

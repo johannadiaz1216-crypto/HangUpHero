@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import Dashboard from './Dashboard.jsx'
+import Settings from './Settings.jsx'
+
+const onSettings = /^\/staff\/settings\/?$/.test(window.location.pathname)
 
 function Shell({ children, onLogout }) {
   return (
@@ -11,13 +14,28 @@ function Shell({ children, onLogout }) {
             <span aria-hidden="true">🛡️ </span>HangUpHero <span className="font-semibold text-blue-100">Staff</span>
           </a>
           {onLogout && (
-            <button
-              type="button"
-              onClick={onLogout}
-              className="rounded-xl border-2 border-white px-5 py-3 text-xl font-bold hover:bg-white hover:text-blue-900"
-            >
-              Log out
-            </button>
+            <div className="flex flex-wrap items-center gap-5">
+              {[
+                ['/staff', 'Dashboard', !onSettings],
+                ['/staff/settings', 'Settings', onSettings],
+              ].map(([href, label, current]) => (
+                <a
+                  key={href}
+                  href={href}
+                  aria-current={current ? 'page' : undefined}
+                  className={`text-xl font-semibold underline-offset-8 hover:underline ${current ? 'underline decoration-4' : ''}`}
+                >
+                  {label}
+                </a>
+              ))}
+              <button
+                type="button"
+                onClick={onLogout}
+                className="rounded-xl border-2 border-white px-5 py-3 text-xl font-bold hover:bg-white hover:text-blue-900"
+              >
+                Log out
+              </button>
+            </div>
           )}
         </nav>
       </header>
@@ -137,7 +155,7 @@ export default function StaffApp() {
   }
   return (
     <Shell onLogout={() => supabase.auth.signOut()}>
-      <Dashboard user={session.user} />
+      {onSettings ? <Settings user={session.user} /> : <Dashboard user={session.user} />}
     </Shell>
   )
 }
