@@ -12,7 +12,7 @@ Credit union members paste a suspicious text, email, call or post and get a red/
 |---|---|
 | `GEMINI_API_KEY` | Required. Server-side only. |
 | `GEMINI_MODEL` | Optional model override. |
-| `VITE_FRAUD_LINE_NUMBER` | Number on the "Call our fraud line" button. |
+| `VITE_FRAUD_LINE_NUMBER` | Phone number for the "Call your branch" button. |
 | `VITE_CREDIT_UNION_NAME` | Name shown in the safety reminder. |
 
 ## Local development

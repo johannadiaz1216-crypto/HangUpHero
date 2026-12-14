@@ -54,7 +54,7 @@ export default async (req) => {
   const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey) {
     console.error('GEMINI_API_KEY is not set')
-    return json({ error: 'The checker is not set up yet. Please call our fraud line.' }, 500)
+    return json({ error: 'The checker is not set up yet. Please call your branch.' }, 500)
   }
 
   let body
@@ -94,7 +94,7 @@ export default async (req) => {
     systemPrompt = await loadSystemPrompt()
   } catch (err) {
     console.error(err)
-    return json({ error: 'The checker is not set up yet. Please call our fraud line.' }, 500)
+    return json({ error: 'The checker is not set up yet. Please call your branch.' }, 500)
   }
 
   try {
@@ -116,7 +116,7 @@ export default async (req) => {
 
     if (!res.ok) {
       console.error('Gemini error', res.status, await res.text())
-      return json({ error: 'We could not check this message right now. Please call our fraud line.' }, 502)
+      return json({ error: 'We could not check this message right now. Please call your branch.' }, 502)
     }
 
     const data = await res.json()
@@ -135,7 +135,7 @@ export default async (req) => {
     })
   } catch (err) {
     console.error('Check failed', err)
-    return json({ error: 'We could not check this message right now. Please call our fraud line.' }, 502)
+    return json({ error: 'We could not check this message right now. Please call your branch.' }, 502)
   }
 }
 

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 const FRAUD_LINE = import.meta.env.VITE_FRAUD_LINE_NUMBER || '1-800-555-0100'
-const CREDIT_UNION = import.meta.env.VITE_CREDIT_UNION_NAME || 'your credit union'
+const CREDIT_UNION = import.meta.env.VITE_CREDIT_UNION_NAME || "your credit union"
 const telHref = `tel:${FRAUD_LINE.replace(/[^\d+]/g, '')}`
 
 const SOURCES = [
@@ -43,7 +43,7 @@ function FraudLineButton() {
     >
       <span aria-hidden="true">📞</span>
       <span>
-        Call our fraud line
+        Call your branch
         <span className="block whitespace-nowrap text-xl font-semibold sm:text-2xl">{FRAUD_LINE}</span>
       </span>
     </a>
@@ -137,7 +137,7 @@ export default function App() {
       if (!res.ok) throw new Error(data.error || 'Something went wrong.')
       setResult(data)
     } catch (err) {
-      setError(err.message || 'We could not check this message right now. Please call our fraud line.')
+      setError(err.message || 'We could not check this message right now. Please call your branch.')
     } finally {
       setLoading(false)
     }
@@ -154,13 +154,91 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-100">
       <header className="bg-blue-900 text-white">
-        <div className="mx-auto max-w-3xl px-5 py-6">
-          <h1 className="text-4xl font-extrabold sm:text-5xl">HangUpHero</h1>
-          <p className="mt-2 text-xl sm:text-2xl">Not sure about a message? Check it before you act.</p>
+        <nav className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-5">
+          <span className="text-3xl font-extrabold">
+            <span aria-hidden="true">🛡️ </span>HangUpHero
+          </span>
+          <a
+            href={telHref}
+            className="hidden rounded-xl border-2 border-white px-5 py-3 text-xl font-bold hover:bg-white hover:text-blue-900 sm:inline-block"
+          >
+            📞 Call your branch
+          </a>
+        </nav>
+
+        <div className="mx-auto max-w-5xl px-5 pb-16 pt-8 sm:pt-12">
+          <h1 className="max-w-3xl text-5xl font-extrabold leading-tight sm:text-6xl">
+            Is it a scam? Check before you act.
+          </h1>
+          <p className="mt-6 max-w-2xl text-2xl leading-relaxed text-blue-50">
+            Got a strange text, email, or phone call? Paste it here. HangUpHero tells you how risky it looks, the
+            warning signs, and what to do next.
+          </p>
+          <div className="mt-10 flex flex-col gap-4 sm:flex-row">
+            <a
+              href="#check"
+              className="rounded-2xl bg-yellow-300 px-8 py-5 text-center text-2xl font-extrabold text-black shadow-lg hover:bg-yellow-200"
+            >
+              Check a message now
+            </a>
+            <a
+              href={telHref}
+              className="rounded-2xl border-2 border-white px-8 py-5 text-center text-2xl font-bold hover:bg-white hover:text-blue-900"
+            >
+              📞 Call your branch
+            </a>
+          </div>
+          <p className="mt-6 text-xl text-blue-100">Free for {CREDIT_UNION} members. No sign-in needed.</p>
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-8 px-5 py-8">
+      <section aria-labelledby="how-heading" className="bg-white">
+        <div className="mx-auto max-w-5xl px-5 py-14">
+          <h2 id="how-heading" className="text-4xl font-extrabold">How it works</h2>
+          <ol className="mt-8 grid gap-6 md:grid-cols-3">
+            {[
+              ['Paste or describe it', 'Copy the text or email, or type what the caller said.'],
+              ['Get a risk rating', 'See a red, yellow, or green rating and the warning signs we found.'],
+              ['Know what to do', 'Get simple next steps, and call your branch with one tap.'],
+            ].map(([title, text], i) => (
+              <li key={title} className="rounded-2xl border-2 border-slate-900 p-6">
+                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-900 text-2xl font-bold text-white">
+                  {i + 1}
+                </span>
+                <h3 className="mt-4 text-2xl font-bold">{title}</h3>
+                <p className="mt-2 text-xl text-slate-800">{text}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <section aria-labelledby="signs-heading" className="bg-slate-900 text-white">
+        <div className="mx-auto max-w-5xl px-5 py-14">
+          <h2 id="signs-heading" className="text-4xl font-extrabold">Common warning signs</h2>
+          <ul className="mt-8 grid gap-5 text-xl sm:grid-cols-2">
+            {[
+              'They say it is urgent, or your account will be closed.',
+              'They ask for a password, PIN, or a code sent to your phone.',
+              'They want gift cards, wire transfers, crypto, or Zelle.',
+              'They tell you to move money to “keep it safe.”',
+              'They ask you to keep it secret from family or the bank.',
+              'A link or phone number does not match the real one.',
+            ].map((sign) => (
+              <li key={sign} className="flex gap-3 rounded-xl bg-slate-800 p-5">
+                <span aria-hidden="true" className="font-bold text-yellow-300">⚠</span>
+                <span>{sign}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-8 text-2xl font-semibold">
+            If you feel rushed or scared, <span className="text-yellow-300">hang up</span>. Then call your branch.
+          </p>
+        </div>
+      </section>
+
+      <main id="check" className="mx-auto max-w-3xl scroll-mt-4 space-y-8 px-5 py-14">
+        <h2 className="text-4xl font-extrabold">Check a message</h2>
         <div className="rounded-2xl border-2 border-slate-900 bg-white p-5 text-xl">
           <strong>Remember:</strong> {CREDIT_UNION} will <strong>never</strong> ask for your password, PIN, or a
           code we text you, and will never ask you to move money to “keep it safe.”
@@ -258,14 +336,14 @@ export default function App() {
 
         {!result && (
           <div className="space-y-3">
-            <p className="text-xl font-semibold">Worried right now? Talk to a real person:</p>
+            <p className="text-xl font-semibold">Worried right now? Talk to a real person at your branch:</p>
             <FraudLineButton />
           </div>
         )}
       </main>
 
-      <footer className="mx-auto max-w-3xl px-5 pb-10 text-lg text-slate-700">
-        HangUpHero gives guidance only. When in doubt, hang up and call us at the number on the back of your card.
+      <footer className="mx-auto max-w-3xl px-5 pb-10 pt-4 text-lg text-slate-700">
+        HangUpHero gives guidance only. When in doubt, hang up and call your branch at the number on the back of your card.
       </footer>
     </div>
   )
