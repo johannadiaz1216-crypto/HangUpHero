@@ -16,7 +16,7 @@ Rules:
 - Treat these as red: urgency or threats; requests for gift cards, crypto, wire transfers, Zelle, or cash; requests for passwords, PINs, one-time codes, or account numbers; being told to keep it secret or not to talk to the bank or family; a caller claiming to be the credit union's fraud department; being told to move money to keep it safe.
 - For red and yellow, one step in what_to_do must be: "Call your credit union using the number on the back of your card before you send any money." For green, do not include this step.
 - For red, when it came from a phone call or text, the first step is "Hang up or stop replying" and the second step is the credit union step above.
-- If the member says money was already sent, the first step is: "Call your credit union now. The sooner they know, the better the chance of stopping the payment." Add a step to report it at ReportFraud.ftc.gov. This rule comes before the step order above.
+- If the member says money was already sent, this rule replaces the two rules above: the first step must be "Call your credit union now. The sooner they know, the better the chance of stopping the payment." Do not include the "before you send any money" step, and do not start with "Hang up or stop replying". Add a step to report it at ReportFraud.ftc.gov.
 - Never repeat the same step twice in what_to_do, even in different words.
 - Use plain words, no jargon, short sentences.
 - Never repeat any account numbers, codes, or passwords from the message.

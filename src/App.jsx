@@ -76,11 +76,17 @@ function ResultCard({ result }) {
 
       {result.red_flags.length > 0 && (
         <div className="mt-8">
-          <h3 className="text-2xl font-bold">Red flags we found</h3>
+          <h3 className="text-2xl font-bold">
+            {result.risk_level === 'green' ? 'Things to double-check' : 'Red flags we found'}
+          </h3>
           <ul className="mt-3 space-y-3">
             {result.red_flags.map((flag, i) => (
               <li key={i} className="flex gap-3 text-xl">
-                <span aria-hidden="true" className="font-bold text-red-700">✗</span>
+                {result.risk_level === 'green' ? (
+                  <span aria-hidden="true" className="font-bold text-slate-900">•</span>
+                ) : (
+                  <span aria-hidden="true" className="font-bold text-red-700">✗</span>
+                )}
                 <span>{flag}</span>
               </li>
             ))}
