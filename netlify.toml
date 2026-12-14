@@ -1,0 +1,8 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[functions]
+  # Ship the system prompt alongside the function so it can be read at runtime.
+  included_files = ["prompts/**"]
