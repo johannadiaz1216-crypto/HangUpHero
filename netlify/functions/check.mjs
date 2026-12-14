@@ -23,16 +23,16 @@ const RESPONSE_SCHEMA = {
     risk_level: { type: 'STRING', enum: ['red', 'yellow', 'green'] },
     scam_type: { type: 'STRING' },
     headline: { type: 'STRING' },
-    red_flags: { type: 'ARRAY', items: { type: 'STRING' }, maxItems: 4 },
+    red_flags: { type: 'ARRAY', items: { type: 'STRING' }, maxItems: 5 },
     what_to_do: { type: 'ARRAY', items: { type: 'STRING' }, maxItems: 4 },
+    family_summary: { type: 'STRING' },
   },
-  required: ['risk_level', 'scam_type', 'headline', 'red_flags', 'what_to_do'],
-  propertyOrdering: ['risk_level', 'scam_type', 'headline', 'red_flags', 'what_to_do'],
+  required: ['risk_level', 'scam_type', 'headline', 'red_flags', 'what_to_do', 'family_summary'],
+  propertyOrdering: ['risk_level', 'scam_type', 'headline', 'red_flags', 'what_to_do', 'family_summary'],
 }
 
-const LENGTH_RULES =
-  'Reply with the JSON only. Keep it short: headline under 15 words, scam_type under 5 words, ' +
-  'at most 4 red_flags and 4 what_to_do items, each under 20 words.'
+// Counts and wording rules live in prompts/analyze.md; this only reinforces brevity.
+const LENGTH_RULES = 'Reply with the JSON only. Keep every item short.'
 
 class StepTimeoutError extends Error {}
 
@@ -207,13 +207,16 @@ export default async (req) => {
   try {
     const text = candidate?.content?.parts?.map((p) => p.text || '').join('') ?? ''
     const parsed = JSON.parse(text)
-    const toList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()).slice(0, 4) : [])
+    const toList = (v, max) =>
+      Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()).slice(0, max) : []
     const result = {
       risk_level: ['red', 'yellow', 'green'].includes(parsed.risk_level) ? parsed.risk_level : 'yellow',
       scam_type: String(parsed.scam_type || 'Unknown'),
       headline: String(parsed.headline || ''),
-      red_flags: toList(parsed.red_flags),
-      what_to_do: toList(parsed.what_to_do),
+      red_flags: toList(parsed.red_flags, 5),
+      what_to_do: toList(parsed.what_to_do, 4),
+      // Not shown on the page yet; returned for later use.
+      family_summary: typeof parsed.family_summary === 'string' ? parsed.family_summary.trim() : '',
     }
     mark('parse')
     log('ok', { ...aiInfo, risk: result.risk_level })
